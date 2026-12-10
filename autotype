@@ -1,0 +1,702 @@
+(() => {
+  const old = document.getElementById('auto-type-box');
+  if (old) old.remove();
+
+  const BASE_W = 330;
+  let boxWidth = BASE_W;
+  let editorRows = 4;
+  let fontSize = 12;
+  let isMinimized = false;
+  let capturedDataUrl = '';
+  let stopFlag = false;
+  let running = false;
+  let activeTab = 'typer';
+
+  const themes = {
+    overlord: {
+      label: '⚔ Overlord Gold-Cyan',
+      css: [
+        'background-color:#070b14',
+        'background-image:radial-gradient(circle at 80% 15%, rgba(245,158,11,0.24), transparent 45%), radial-gradient(circle at 15% 85%, rgba(56,189,248,0.20), transparent 45%), linear-gradient(rgba(148,163,184,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.07) 1px, transparent 1px)',
+        'background-size:100% 100%, 100% 100%, 18px 18px, 18px 18px',
+        'border-color:rgba(251,191,36,0.48)'
+      ].join(';')
+    },
+    inferno: {
+      label: '🔥 Nham Thạch Đỏ Cam',
+      css: [
+        'background-color:#120505',
+        'background-image:radial-gradient(circle at 75% 20%, rgba(239,68,68,0.28), transparent 48%), radial-gradient(circle at 20% 85%, rgba(249,115,22,0.24), transparent 50%), repeating-linear-gradient(-45deg, rgba(251,146,60,0.05) 0px, rgba(251,146,60,0.05) 2px, transparent 2px, transparent 12px)',
+        'background-size:100% 100%, 100% 100%, auto',
+        'border-color:rgba(248,113,113,0.52)'
+      ].join(';')
+    },
+    galaxy: {
+      label: '🌌 Thiên Hà Tím Neon',
+      css: [
+        'background-color:#090517',
+        'background-image:radial-gradient(circle at 25% 20%, rgba(168,85,247,0.28), transparent 48%), radial-gradient(circle at 82% 80%, rgba(236,72,153,0.20), transparent 48%), radial-gradient(rgba(255,255,255,0.14) 1px, transparent 1px)',
+        'background-size:100% 100%, 100% 100%, 16px 16px',
+        'border-color:rgba(192,132,252,0.5)'
+      ].join(';')
+    },
+    matrix: {
+      label: '🟢 Cyber Lục Bảo',
+      css: [
+        'background-color:#030d09',
+        'background-image:radial-gradient(circle at 80% 15%, rgba(16,185,129,0.22), transparent 45%), radial-gradient(circle at 15% 85%, rgba(74,222,128,0.16), transparent 45%), linear-gradient(rgba(52,211,153,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(52,211,153,0.07) 1px, transparent 1px)',
+        'background-size:100% 100%, 100% 100%, 18px 18px, 18px 18px',
+        'border-color:rgba(52,211,153,0.48)'
+      ].join(';')
+    },
+    stealth: {
+      label: '🌑 Đen Nhám Tối Giản',
+      css: [
+        'background-color:#09090b',
+        'background-image:radial-gradient(circle at 50% 0%, rgba(148,163,184,0.12), transparent 55%)',
+        'background-size:100% 100%',
+        'border-color:rgba(148,163,184,0.32)'
+      ].join(';')
+    }
+  };
+
+  let currentTheme = 'overlord';
+  let customBgValue = '';
+
+  const box = document.createElement('div');
+  box.id = 'auto-type-box';
+  box.style.cssText = [
+    'position:fixed',
+    'top:70px',
+    'left:70px',
+    'z-index:999999',
+    themes.overlord.css,
+    'color:#f8fafc',
+    'padding:12px',
+    'padding-bottom:18px',
+    'border-radius:12px',
+    'border-width:1px',
+    'border-style:solid',
+    'box-shadow:0 0 24px rgba(245,158,11,0.16), 0 10px 28px rgba(0,0,0,0.72), inset 0 0 18px rgba(56,189,248,0.06)',
+    `width:${boxWidth}px`,
+    'font-family:Consolas, monospace',
+    'font-size:13px',
+    'opacity:0.65',
+    'transition:opacity 0.22s ease, box-shadow 0.25s ease',
+    'user-select:none',
+    'overflow:visible'
+  ].join(';');
+
+  const themeOptionsHtml = Object.entries(themes)
+    .map(([k, v]) => `<option value="${k}">${v.label}</option>`)
+    .join('') + `<option value="custom">🎨 Tùy chỉnh (Màu / Link ảnh)</option>`;
+
+  box.innerHTML = `
+    <div id="type-drag" style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;font-weight:bold;cursor:grab;padding-bottom:6px;border-bottom:1px solid rgba(251,191,36,0.28);letter-spacing:0.4px;">
+      <span id="type-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(90deg,#fbbf24,#f97316,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">⚔ AUTO TYPER // VISION AI</span>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <button id="type-zoom-reset" title="Mặc định" style="background:rgba(15,23,42,0.9);color:#94a3b8;border:1px solid #334155;border-radius:5px;padding:0 5px;height:22px;cursor:pointer;font-size:11px;line-height:1;">100%</button>
+        <button id="type-min" title="Thu gọn" style="background:rgba(15,23,42,0.9);color:#fbbf24;border:1px solid #475569;border-radius:5px;width:22px;height:22px;cursor:pointer;font-weight:bold;line-height:1;">_</button>
+        <button id="type-close" title="Đóng" style="background:rgba(127,29,29,0.45);color:#fca5a5;border:1px solid rgba(248,113,113,0.4);border-radius:5px;width:22px;height:22px;cursor:pointer;font-size:13px;line-height:1;">✕</button>
+      </div>
+    </div>
+
+    <div id="type-body">
+      <div id="type-tabs" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;background:rgba(2,6,23,0.72);padding:3px;border-radius:8px;border:1px solid rgba(148,163,184,0.2);">
+        <button id="tab-typer" type="button" style="border-radius:6px;padding:5px 6px;cursor:pointer;font-weight:bold;font-size:11px;font-family:Consolas, monospace;">⚡ Gõ Code</button>
+        <button id="tab-config" type="button" style="border-radius:6px;padding:5px 6px;cursor:pointer;font-weight:bold;font-size:11px;font-family:Consolas, monospace;">🎛️ API & Nền</button>
+      </div>
+
+      <div id="pane-typer">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button id="type-snap-ask" style="flex:1;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:1px solid rgba(147,197,253,0.5);padding:6px;border-radius:7px;cursor:pointer;font-weight:bold;font-size:12px;box-shadow:0 0 12px rgba(37,99,235,0.35);">📸 Chụp Full & Hỏi AI</button>
+        </div>
+
+        <div id="type-preview-wrap" style="display:none;margin-bottom:6px;background:rgba(2,6,23,0.75);border:1px solid rgba(148,163,184,0.25);border-radius:6px;padding:4px;text-align:center;">
+          <img id="type-preview-img" alt="Ảnh chụp màn hình" style="max-width:100%;max-height:76px;border-radius:4px;object-fit:contain;display:inline-block;">
+        </div>
+
+        <div id="type-result-label" style="font-size:11px;color:#93c5fd;margin-bottom:3px;">📝 Kết quả AI trả về (check/sửa trước khi gõ):</div>
+        <textarea id="type-src" rows="${editorRows}" placeholder="# Kết quả code sẽ hiện ở đây sau khi AI trả lời, hoặc tự dán code vào..." style="width:100%;box-sizing:border-box;background:rgba(2,6,23,0.88);color:#4ade80;border:1px solid rgba(56,189,248,0.35);border-radius:7px;padding:7px;resize:none;outline:none;font-family:Consolas, monospace;font-size:${fontSize}px;box-shadow:inset 0 0 10px rgba(0,0,0,0.65);"></textarea>
+
+        <div id="type-note" style="margin-top:4px;font-size:11px;color:#94a3b8;max-height:42px;overflow-y:auto;user-select:text;"></div>
+
+        <div id="type-delay-row" style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:#cbd5e1;">
+          <span>⏳ Chờ bấm main.py:</span>
+          <input id="type-delay" type="number" min="1" max="15" value="3" style="width:46px;background:#020617;color:#fbbf24;border:1px solid #475569;border-radius:5px;padding:2px 4px;text-align:center;font-weight:bold;">
+          <span>giây</span>
+        </div>
+      </div>
+
+      <div id="pane-config" style="display:none;background:rgba(2,6,23,0.52);border:1px solid rgba(148,163,184,0.18);border-radius:8px;padding:8px;margin-bottom:4px;">
+        <div id="type-api-label" style="font-size:11px;color:#93c5fd;margin-bottom:4px;">🔑 Gemini API Key & Model:</div>
+        <div id="type-api-row" style="display:flex;gap:5px;margin-bottom:6px;align-items:center;">
+          <input id="type-api-key" type="password" placeholder="Dán Gemini API Key (AIza...)" style="flex:1;min-width:0;background:rgba(2,6,23,0.92);color:#fef08a;border:1px solid #475569;border-radius:5px;padding:4px 6px;font-family:Consolas, monospace;font-size:11px;outline:none;">
+          <select id="type-model" style="background:rgba(2,6,23,0.92);color:#93c5fd;border:1px solid #475569;border-radius:5px;padding:4px 4px;font-family:Consolas, monospace;font-size:10px;outline:none;flex-shrink:0;">
+            <option value="gemini-3.6-flash">3.6-flash</option>
+            <option value="gemini-3.8-flash">3.8-flash</option>
+            <option value="gemini-3.5-flash-lite">3.5-lite</option>
+            <option value="custom">Tự nhập...</option>
+          </select>
+        </div>
+
+        <div id="type-custom-model-wrap" style="display:none;margin-bottom:6px;">
+          <input id="type-custom-model" type="text" placeholder="Nhập tên model (vd: gemini-3.6-flash)" style="width:100%;box-sizing:border-box;background:rgba(2,6,23,0.92);color:#93c5fd;border:1px solid #475569;border-radius:5px;padding:3px 6px;font-family:Consolas, monospace;font-size:11px;outline:none;">
+        </div>
+
+        <div id="type-bg-row" style="display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;color:#e2e8f0;">
+          <span id="type-bg-label" style="white-space:nowrap;flex-shrink:0;">🖼️ Nền:</span>
+          <select id="type-bg-select" style="flex:1;min-width:0;background:rgba(2,6,23,0.92);color:#f8fafc;border:1px solid #475569;border-radius:5px;padding:3px 6px;font-family:Consolas, monospace;font-size:11px;outline:none;cursor:pointer;">
+            ${themeOptionsHtml}
+          </select>
+        </div>
+
+        <div id="type-custom-bg-wrap" style="display:none;gap:5px;margin-top:4px;align-items:center;">
+          <input id="type-bg-input" type="text" placeholder="#0f172a hoặc https://.../bg.jpg" style="flex:1;min-width:0;background:rgba(2,6,23,0.92);color:#fef08a;border:1px solid #475569;border-radius:5px;padding:3px 6px;font-family:Consolas, monospace;font-size:11px;outline:none;">
+          <button id="type-bg-apply" style="background:#334155;color:#fff;border:1px solid #64748b;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px;font-weight:bold;flex-shrink:0;">Áp</button>
+        </div>
+      </div>
+
+      <div id="type-st" style="margin-top:6px;font-size:11px;color:#fbbf24;min-height:15px;">⚡ Sẵn sàng chụp màn hình & gọi AI</div>
+
+      <div style="display:flex;gap:6px;margin-top:7px;position:relative;">
+        <button id="type-go" style="position:relative;flex:1;background:linear-gradient(135deg,#22c55e,#15803d);color:#fff;border:1px solid rgba(187,247,208,0.5);padding:7px;border-radius:7px;cursor:pointer;font-weight:bold;box-shadow:0 0 14px rgba(34,197,94,0.35);">▶ Tiếp Tục (Gõ)</button>
+        <button id="type-stop" style="position:relative;background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff;border:1px solid rgba(252,165,165,0.4);padding:7px 9px;border-radius:7px;cursor:pointer;font-weight:bold;">Dừng</button>
+        <button id="type-clr" style="position:relative;background:#1e293b;color:#e2e8f0;border:1px solid #475569;padding:7px 9px;border-radius:7px;cursor:pointer;">Xóa</button>
+      </div>
+    </div>
+
+    <div id="type-resize" title="Kéo góc để phóng to / thu nhỏ" style="position:absolute;right:4px;bottom:3px;width:14px;height:14px;cursor:nwse-resize;display:flex;align-items:flex-end;justify-content:flex-end;color:#fbbf24;font-size:12px;line-height:1;">⤡</div>
+  `;
+  document.body.appendChild(box);
+
+  const src = document.getElementById('type-src');
+  const noteEl = document.getElementById('type-note');
+  const bodyEl = document.getElementById('type-body');
+  const handle = document.getElementById('type-drag');
+  const resizeHandle = document.getElementById('type-resize');
+  const st = document.getElementById('type-st');
+  const delayInput = document.getElementById('type-delay');
+  const resetBtn = document.getElementById('type-zoom-reset');
+  const tabTyperBtn = document.getElementById('tab-typer');
+  const tabConfigBtn = document.getElementById('tab-config');
+  const paneTyper = document.getElementById('pane-typer');
+  const paneConfig = document.getElementById('pane-config');
+  const bgSelect = document.getElementById('type-bg-select');
+  const customBgWrap = document.getElementById('type-custom-bg-wrap');
+  const bgInput = document.getElementById('type-bg-input');
+  const bgApplyBtn = document.getElementById('type-bg-apply');
+  const apiKeyInput = document.getElementById('type-api-key');
+  const apiLabelEl = document.getElementById('type-api-label');
+  const modelSelect = document.getElementById('type-model');
+  const customModelWrap = document.getElementById('type-custom-model-wrap');
+  const customModelInput = document.getElementById('type-custom-model');
+  const snapAskBtn = document.getElementById('type-snap-ask');
+  const previewWrap = document.getElementById('type-preview-wrap');
+  const previewImg = document.getElementById('type-preview-img');
+  const titleEl = document.getElementById('type-title');
+  const bgRowEl = document.getElementById('type-bg-row');
+  const delayRowEl = document.getElementById('type-delay-row');
+  const resultLabelEl = document.getElementById('type-result-label');
+  const goBtn = document.getElementById('type-go');
+  const stopBtn = document.getElementById('type-stop');
+  const clrBtn = document.getElementById('type-clr');
+
+  function setTab(nextTab) {
+    activeTab = nextTab;
+    const isTyper = activeTab === 'typer';
+    paneTyper.style.display = isTyper ? 'block' : 'none';
+    paneConfig.style.display = isTyper ? 'none' : 'block';
+
+    tabTyperBtn.style.background = isTyper ? 'linear-gradient(135deg, rgba(245,158,11,0.28), rgba(56,189,248,0.22))' : 'transparent';
+    tabTyperBtn.style.color = isTyper ? '#fef08a' : '#94a3b8';
+    tabTyperBtn.style.border = isTyper ? '1px solid rgba(251,191,36,0.55)' : '1px solid transparent';
+    tabTyperBtn.style.boxShadow = isTyper ? '0 0 10px rgba(245,158,11,0.18)' : 'none';
+
+    tabConfigBtn.style.background = !isTyper ? 'linear-gradient(135deg, rgba(56,189,248,0.26), rgba(168,85,247,0.22))' : 'transparent';
+    tabConfigBtn.style.color = !isTyper ? '#bae6fd' : '#94a3b8';
+    tabConfigBtn.style.border = !isTyper ? '1px solid rgba(56,189,248,0.55)' : '1px solid transparent';
+    tabConfigBtn.style.boxShadow = !isTyper ? '0 0 10px rgba(56,189,248,0.18)' : 'none';
+  }
+
+  tabTyperBtn.addEventListener('click', () => setTab('typer'));
+  tabConfigBtn.addEventListener('click', () => setTab('config'));
+  setTab('typer');
+
+  modelSelect.addEventListener('change', () => {
+    customModelWrap.style.display = modelSelect.value === 'custom' ? 'block' : 'none';
+    if (modelSelect.value === 'custom') customModelInput.focus();
+  });
+
+  function getSelectedModel() {
+    if (modelSelect.value === 'custom') {
+      return customModelInput.value.trim() || 'gemini-3.6-flash';
+    }
+    return modelSelect.value;
+  }
+
+  function applyBackground() {
+    if (currentTheme === 'custom' && customBgValue) {
+      const val = customBgValue.trim();
+      const isUrl = /^https?:\/\//i.test(val) || val.startsWith('data:image/');
+      box.style.backgroundImage = isUrl ? `linear-gradient(rgba(2,6,23,0.48), rgba(2,6,23,0.48)), url("${val.replace(/"/g, '%22')}")` : 'none';
+      box.style.backgroundColor = isUrl ? '#070b14' : val;
+      box.style.backgroundSize = 'cover';
+      box.style.backgroundPosition = 'center';
+      box.style.borderColor = 'rgba(56,189,248,0.55)';
+      return;
+    }
+
+    const t = themes[currentTheme] || themes.overlord;
+    box.style.backgroundColor = '';
+    box.style.backgroundImage = '';
+    box.style.backgroundSize = '';
+    box.style.backgroundPosition = '';
+    box.style.borderColor = '';
+    t.css.split(';').forEach((rule) => {
+      const idx = rule.indexOf(':');
+      if (idx === -1) return;
+      const prop = rule.slice(0, idx).trim();
+      const value = rule.slice(idx + 1).trim();
+      if (!prop || !value) return;
+      const camel = prop.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      box.style[camel] = value;
+    });
+  }
+
+  bgSelect.addEventListener('change', () => {
+    currentTheme = bgSelect.value;
+    if (currentTheme === 'custom') {
+      customBgWrap.style.display = 'flex';
+      bgInput.focus();
+    } else {
+      customBgWrap.style.display = 'none';
+      applyBackground();
+      st.textContent = `🎨 Đã đổi nền: ${themes[currentTheme].label}`;
+    }
+  });
+
+  bgApplyBtn.addEventListener('click', () => {
+    if (!bgInput.value.trim()) {
+      st.textContent = '⚠️ Nhập mã màu (vd: #111827) hoặc link ảnh!';
+      return;
+    }
+    currentTheme = 'custom';
+    customBgValue = bgInput.value.trim();
+    applyBackground();
+    st.textContent = '🎨 Đã áp dụng nền tùy chỉnh!';
+  });
+
+  bgInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') bgApplyBtn.click();
+  });
+
+  function spawnFirework(btn, colors = ['#fbbf24', '#f97316', '#38bdf8', '#4ade80', '#f43f5e', '#facc15']) {
+    const rect = btn.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const count = 26;
+    const durationMs = 1150;
+
+    btn.style.transform = 'scale(0.94) rotate(-2deg)';
+    setTimeout(() => {
+      btn.style.transform = btn.matches(':hover') ? 'rotate(-2.5deg) translateY(-1px)' : 'rotate(0deg)';
+    }, 160);
+
+    for (let i = 0; i < count; i++) {
+      const spark = document.createElement('div');
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.28;
+      const dist = 34 + Math.random() * 58;
+      const dx = Math.cos(angle) * dist;
+      const dy = Math.sin(angle) * dist + 18;
+      const color = colors[i % colors.length];
+      const size = 4 + Math.random() * 4;
+
+      spark.style.cssText = [
+        'position:fixed',
+        `left:${cx}px`,
+        `top:${cy}px`,
+        `width:${size}px`,
+        `height:${size}px`,
+        'border-radius:50%',
+        `background:${color}`,
+        `box-shadow:0 0 8px ${color}, 0 0 16px ${color}`,
+        'pointer-events:none',
+        'z-index:1000000',
+        'transform:translate(-50%, -50%) scale(1)',
+        `transition:transform ${durationMs}ms cubic-bezier(0.18, 0.85, 0.32, 1), opacity ${durationMs}ms ease-out`,
+        'opacity:1'
+      ].join(';');
+
+      document.body.appendChild(spark);
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          spark.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.18)`;
+          spark.style.opacity = '0';
+        });
+      });
+
+      setTimeout(() => spark.remove(), durationMs + 60);
+    }
+  }
+
+  document.querySelectorAll('#auto-type-box button').forEach((b, idx) => {
+    const tiltDeg = idx % 2 === 0 ? '-2.8deg' : '2.8deg';
+    b.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease, box-shadow 0.22s ease';
+
+    b.addEventListener('mouseenter', () => {
+      b.style.transform = `rotate(${tiltDeg}) translateY(-1px) scale(1.03)`;
+      b.style.filter = 'brightness(1.14)';
+    });
+
+    b.addEventListener('mouseleave', () => {
+      b.style.transform = 'rotate(0deg) translateY(0) scale(1)';
+      b.style.filter = '';
+    });
+
+    if (b.id !== 'type-close') {
+      b.addEventListener('click', () => spawnFirework(b));
+    }
+  });
+
+  const applySize = () => {
+    const scale = Math.max(0.75, Math.min(1.45, boxWidth / BASE_W));
+    const pad = Math.max(7, Math.round(12 * scale));
+    const ctrlFont = `${Math.max(9.5, Math.min(15, 11 * scale)).toFixed(1)}px`;
+    const rowFont = `${Math.max(10, Math.min(16, 12 * scale)).toFixed(1)}px`;
+
+    box.style.width = `${boxWidth}px`;
+    box.style.padding = `${pad}px`;
+    box.style.paddingBottom = `${Math.max(14, Math.round(18 * scale))}px`;
+
+    titleEl.style.fontSize = `${Math.max(10.5, Math.min(17, 13 * scale)).toFixed(1)}px`;
+    tabTyperBtn.style.fontSize = ctrlFont;
+    tabConfigBtn.style.fontSize = ctrlFont;
+    apiLabelEl.style.fontSize = ctrlFont;
+    bgRowEl.style.fontSize = rowFont;
+    delayRowEl.style.fontSize = rowFont;
+    resultLabelEl.style.fontSize = ctrlFont;
+    noteEl.style.fontSize = ctrlFont;
+    st.style.fontSize = ctrlFont;
+
+    apiKeyInput.style.fontSize = ctrlFont;
+    apiKeyInput.style.padding = `${Math.max(2, Math.round(4 * scale))}px ${Math.max(4, Math.round(6 * scale))}px`;
+    modelSelect.style.fontSize = `${Math.max(9, Math.min(14, 10 * scale)).toFixed(1)}px`;
+    customModelInput.style.fontSize = ctrlFont;
+
+    bgSelect.style.fontSize = ctrlFont;
+    bgSelect.style.padding = `${Math.max(2, Math.round(3 * scale))}px ${Math.max(4, Math.round(6 * scale))}px`;
+    bgInput.style.fontSize = ctrlFont;
+    bgInput.style.padding = `${Math.max(2, Math.round(3 * scale))}px ${Math.max(4, Math.round(6 * scale))}px`;
+    bgApplyBtn.style.fontSize = ctrlFont;
+    bgApplyBtn.style.padding = `${Math.max(2, Math.round(3 * scale))}px ${Math.max(5, Math.round(8 * scale))}px`;
+
+    snapAskBtn.style.fontSize = rowFont;
+    snapAskBtn.style.padding = `${Math.max(4, Math.round(6 * scale))}px`;
+
+    src.rows = editorRows;
+    src.style.fontSize = `${fontSize}px`;
+    src.style.padding = `${Math.max(4, Math.round(7 * scale))}px`;
+
+    delayInput.style.fontSize = ctrlFont;
+    delayInput.style.width = `${Math.max(36, Math.round(46 * scale))}px`;
+
+    [goBtn, stopBtn, clrBtn].forEach((btn) => {
+      btn.style.fontSize = rowFont;
+      btn.style.padding = `${Math.max(4, Math.round(7 * scale))}px ${Math.max(6, Math.round(9 * scale))}px`;
+    });
+
+    const pct = Math.round((boxWidth / BASE_W) * 100);
+    resetBtn.textContent = `${pct}%`;
+  };
+
+  resetBtn.onclick = () => {
+    isMinimized = false;
+    bodyEl.style.display = 'block';
+    resizeHandle.style.display = 'flex';
+    boxWidth = BASE_W;
+    editorRows = 4;
+    fontSize = 12;
+    applySize();
+  };
+
+  document.getElementById('type-min').onclick = () => {
+    isMinimized = !isMinimized;
+    bodyEl.style.display = isMinimized ? 'none' : 'block';
+    resizeHandle.style.display = isMinimized ? 'none' : 'flex';
+  };
+
+  const setAct = (a) => {
+    box.style.opacity = a ? '1' : '0.65';
+    box.style.boxShadow = a
+      ? '0 0 28px rgba(245,158,11,0.28), 0 12px 32px rgba(0,0,0,0.8), inset 0 0 18px rgba(56,189,248,0.1)'
+      : '0 0 24px rgba(245,158,11,0.16), 0 10px 28px rgba(0,0,0,0.72), inset 0 0 18px rgba(56,189,248,0.06)';
+  };
+
+  box.addEventListener('mouseenter', () => setAct(true));
+  box.addEventListener('mouseleave', () => {
+    if (![src, apiKeyInput, bgInput, customModelInput].includes(document.activeElement)) setAct(false);
+  });
+  [src, apiKeyInput, bgInput, customModelInput].forEach((el) => {
+    el.addEventListener('focus', () => setAct(true));
+    el.addEventListener('blur', () => setAct(false));
+  });
+
+  let drag = false;
+  let dx = 0;
+  let dy = 0;
+  let resizing = false;
+  let startX = 0;
+  let startY = 0;
+  let startW = 0;
+  let startRows = 0;
+
+  handle.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    drag = true;
+    handle.style.cursor = 'grabbing';
+    setAct(true);
+    const r = box.getBoundingClientRect();
+    dx = e.clientX - r.left;
+    dy = e.clientY - r.top;
+    box.style.left = `${r.left}px`;
+    box.style.top = `${r.top}px`;
+    box.style.right = 'auto';
+    box.style.bottom = 'auto';
+  });
+
+  resizeHandle.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isMinimized) return;
+    resizing = true;
+    setAct(true);
+    startX = e.clientX;
+    startY = e.clientY;
+    startW = box.offsetWidth;
+    startRows = editorRows;
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (drag) {
+      const maxX = window.innerWidth - box.offsetWidth;
+      const maxY = window.innerHeight - box.offsetHeight;
+      box.style.left = `${Math.max(0, Math.min(e.clientX - dx, maxX))}px`;
+      box.style.top = `${Math.max(0, Math.min(e.clientY - dy, maxY))}px`;
+    } else if (resizing) {
+      const maxW = window.innerWidth - box.getBoundingClientRect().left - 8;
+      const nextW = Math.max(230, Math.min(maxW, startW + (e.clientX - startX)));
+      const deltaRows = Math.round((e.clientY - startY) / 20);
+      boxWidth = nextW;
+      editorRows = Math.max(3, Math.min(18, startRows + deltaRows));
+      fontSize = Math.max(10, Math.min(17, Math.round(12 + (boxWidth - BASE_W) / 85)));
+      applySize();
+    }
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (drag) {
+      drag = false;
+      handle.style.cursor = 'grab';
+    }
+    if (resizing) {
+      resizing = false;
+    }
+  });
+
+  async function captureFullScreen() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      throw new Error('Trình duyệt không hỗ trợ getDisplayMedia trên ngữ cảnh này');
+    }
+
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 5 },
+      audio: false
+    });
+
+    try {
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play();
+
+      await new Promise((r) => setTimeout(r, 120));
+
+      const w = video.videoWidth || window.screen.width || 1280;
+      const h = video.videoHeight || window.screen.height || 720;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, w, h);
+
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } finally {
+      stream.getTracks().forEach((t) => t.stop());
+    }
+  }
+
+  function extractCodeAndNote(rawText) {
+    const fenceMatch = rawText.match(/```(?:python|py)?\s*\n([\s\S]*?)```/i);
+    if (fenceMatch) {
+      const code = fenceMatch[1].trimEnd();
+      const note = rawText.replace(fenceMatch[0], '').trim();
+      return { code, note };
+    }
+    return { code: rawText.trim(), note: '' };
+  }
+
+  async function askGeminiWithImage(apiKey, model, dataUrl) {
+    const base64Data = dataUrl.split(',')[1];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const promptText = [
+      'Hãy đọc đề bài hoặc yêu cầu code trong ảnh chụp màn hình này.',
+      'Trả lời ngắn gọn, chỉ đưa code sạch trong khối ```python ... ``` và tóm tắt 1-2 câu lưu ý nếu cần.',
+      'Nếu không thấy đề bài rõ ràng, hãy giải thích ngắn gọn.'
+    ].join('\n');
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: promptText },
+              { inlineData: { mimeType: 'image/jpeg', data: base64Data } }
+            ]
+          }
+        ]
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    }
+
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts.map((p) => p.text || '').join('\n').trim();
+    if (!text) throw new Error('API không trả về nội dung');
+    return text;
+  }
+
+  snapAskBtn.onclick = async () => {
+    const apiKey = apiKeyInput.value.trim();
+    if (!apiKey) {
+      setTab('config');
+      st.textContent = '⚠️ Nhập Gemini API Key trước đã!';
+      apiKeyInput.focus();
+      return;
+    }
+
+    const chosenModel = getSelectedModel();
+    snapAskBtn.disabled = true;
+    try {
+      st.textContent = '📸 Chọn Toàn bộ màn hình rồi bấm Chia sẻ...';
+      const imgUrl = await captureFullScreen();
+      capturedDataUrl = imgUrl;
+      previewImg.src = imgUrl;
+      previewWrap.style.display = 'block';
+
+      st.textContent = `🤖 Đang gửi ảnh (${chosenModel}) & chờ kết quả...`;
+      const reply = await askGeminiWithImage(apiKey, chosenModel, imgUrl);
+      const { code, note } = extractCodeAndNote(reply);
+
+      src.value = code;
+      noteEl.textContent = note ? `💡 Ghi chú: ${note}` : '💡 Đã đổ code vào ô — hãy check lại rồi bấm Tiếp Tục (Gõ).';
+      st.textContent = '✅ Đã có kết quả! Check lại rồi bấm ▶ Tiếp Tục (Gõ)';
+    } catch (err) {
+      st.textContent = `❌ Lỗi: ${err.message || err}`;
+    } finally {
+      snapAskBtn.disabled = false;
+    }
+  };
+
+  document.getElementById('type-close').onclick = () => {
+    stopFlag = true;
+    box.remove();
+  };
+
+  stopBtn.onclick = () => {
+    stopFlag = true;
+    st.textContent = '🛑 Đã dừng!';
+  };
+
+  clrBtn.onclick = () => {
+    src.value = '';
+    noteEl.textContent = '';
+    st.textContent = '🧹 Đã xóa ô kết quả';
+  };
+
+  goBtn.onclick = async () => {
+    if (running) return;
+    if (activeTab !== 'typer') setTab('typer');
+    const text = src.value.replace(/\r\n/g, '\n');
+    if (!text) {
+      st.textContent = '⚠️ Chưa có code để gõ!';
+      return;
+    }
+
+    running = true;
+    stopFlag = false;
+    const secs = Math.max(1, Math.min(15, parseInt(delayInput.value, 10) || 3));
+
+    for (let s = secs; s > 0; s--) {
+      if (stopFlag) {
+        running = false;
+        return;
+      }
+      st.textContent = `🎯 Bấm vào main.py ngay... ${s}s`;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+
+    if (stopFlag) {
+      running = false;
+      return;
+    }
+
+    const target = document.activeElement;
+    if (!target || target === document.body || target.closest('#auto-type-box')) {
+      st.textContent = '❌ Hết giờ nhưng chưa trỏ vào main.py';
+      running = false;
+      return;
+    }
+
+    st.textContent = '⚡ Đang tự gõ...';
+    for (let i = 0; i < text.length; i++) {
+      if (stopFlag) break;
+      const ch = text[i];
+      const isEnter = ch === '\n';
+      const key = isEnter ? 'Enter' : ch;
+      const code = isEnter ? 'Enter' : (ch === ' ' ? 'Space' : '');
+
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') {
+        const s = target.selectionStart ?? target.value.length;
+        const e = target.selectionEnd ?? target.value.length;
+        target.value = target.value.slice(0, s) + ch + target.value.slice(e);
+        target.selectionStart = target.selectionEnd = s + 1;
+        target.dispatchEvent(new InputEvent('input', { data: ch, inputType: 'insertText', bubbles: true }));
+      } else {
+        try {
+          document.execCommand('insertText', false, ch);
+        } catch (_) {}
+      }
+      target.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true }));
+
+      if (i % 6 === 0) {
+        st.textContent = `⚡ Đang gõ... ${i + 1}/${text.length}`;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    }
+
+    st.textContent = stopFlag ? '🛑 Đã dừng giữa chừng!' : '✅ Đã gõ xong!';
+    running = false;
+  };
+
+  applySize();
+})();
